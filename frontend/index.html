@@ -341,13 +341,155 @@
             <h2><span class="section-number">04</span> 视觉样式</h2>
             <span class="tiny-label">DESIGN</span>
           </div>
+          <label class="field-label" for="trackType">可视化类型</label>
+          <select id="trackType">
+            <option value="classic">标准节拍条</option>
+            <option value="converge">双侧汇合 · 竖线节拍条</option>
+            <option value="spectrum-bars">音频频谱 · 横向条状</option>
+            <option value="spectrum-ring">音频频谱 · 环状</option>
+          </select>
+          <div id="spectrumControls" class="spectrum-controls" hidden>
+            <div class="field-head">
+              <label>一键风格</label
+              ><span
+                id="spectrumPresetName"
+                class="tiny-label"
+                aria-live="polite"
+                >自定义</span
+              >
+            </div>
+            <div
+              id="spectrumPresets"
+              class="palette-grid spectrum-presets"
+              role="group"
+              aria-label="频谱风格预设"
+            ></div>
+            <label class="field-label" for="spectrumBands">频带数量</label>
+            <select id="spectrumBands">
+              <option value="16">16 · 简洁</option>
+              <option value="32" selected>32 · 均衡</option>
+              <option value="64">64 · 细节</option>
+            </select>
+            <div class="field-head">
+              <label for="spectrumGain">频谱增益</label
+              ><output id="spectrumGainValue">1.5×</output>
+            </div>
+            <input
+              id="spectrumGain"
+              type="range"
+              min="0.25"
+              max="4"
+              value="1.5"
+              step="0.05"
+            />
+            <div class="field-head">
+              <label for="spectrumScale">伸展幅度</label
+              ><output id="spectrumScaleValue">60%</output>
+            </div>
+            <input
+              id="spectrumScale"
+              type="range"
+              min="10"
+              max="90"
+              value="60"
+              step="1"
+            />
+            <details class="spectrum-beauty">
+              <summary>精细美化参数</summary>
+              <div class="input-row">
+                <label
+                  >频带填充<select id="spectrumFill">
+                    <option value="solid">实色</option>
+                    <option value="gradient">双色渐变</option>
+                  </select></label
+                >
+                <label
+                  >端点样式<select id="spectrumCap">
+                    <option value="round">圆角</option>
+                    <option value="square">方角</option>
+                  </select></label
+                >
+              </div>
+              <p class="field-note">
+                渐变从基线处的辅助色过渡到外侧主色；实色使用下方配色方式。
+              </p>
+              <div class="field-head">
+                <label for="spectrumGlow">柔光强度</label
+                ><output id="spectrumGlowValue">0%</output>
+              </div>
+              <input
+                id="spectrumGlow"
+                type="range"
+                min="0"
+                max="100"
+                value="0"
+                step="1"
+              />
+              <div class="field-head">
+                <label for="spectrumGap">频带间距</label
+                ><output id="spectrumGapValue">30%</output>
+              </div>
+              <input
+                id="spectrumGap"
+                type="range"
+                min="0"
+                max="75"
+                value="30"
+                step="1"
+              />
+              <div id="spectrumRotationControls" hidden>
+                <div class="field-head">
+                  <label for="spectrumRotation">环形旋转</label
+                  ><output id="spectrumRotationValue">0°</output>
+                </div>
+                <input
+                  id="spectrumRotation"
+                  type="range"
+                  min="-180"
+                  max="180"
+                  value="0"
+                  step="1"
+                />
+              </div>
+              <label class="check-label spectrum-baseline"
+                ><input
+                  id="spectrumBaseline"
+                  type="checkbox"
+                  checked
+                />显示基线</label
+              >
+              <p class="field-note">
+                柔光跟随真实频带能量。提高柔光强度会增加导出开销，透明视频保留半透明光晕。
+              </p>
+            </details>
+            <p
+              id="spectrumStatus"
+              class="field-note"
+              role="status"
+              aria-live="polite"
+            >
+              请先导入音频或带音轨的视频。
+            </p>
+            <div class="input-row">
+              <button id="retrySpectrum" class="quiet" hidden>
+                重新分析频谱</button
+              ><button id="cancelSpectrum" class="quiet" hidden>
+                取消分析
+              </button>
+            </div>
+            <p class="field-note">
+              由真实音轨驱动，无需识别拍点。横向由低频到高频；环状顺时针排列，可旋转起点。静音时仅保留启用的基线，暂停和跳转同步定位。
+            </p>
+          </div>
           <div class="style-demo">
-            <div><span>样式预演</span><small>实时动效</small></div>
+            <div>
+              <span>样式预演</span><small id="stylePreviewNote">实时动效</small>
+            </div>
             <canvas
               id="stylePreview"
               width="440"
               height="140"
-              aria-label="当前鼓点样式动态预览"
+              aria-label="当前可视化样式预览"
             ></canvas>
           </div>
           <label class="field-label">主题色盘</label>
@@ -399,7 +541,7 @@
             /></label>
           </div>
           <div class="color-field">
-            <label for="barColor">轨道颜色</label
+            <label for="barColor">轨道 / 基线颜色</label
             ><input id="barColor" type="color" value="#30363e" />
           </div>
           <div class="color-field">
@@ -410,13 +552,17 @@
             <label for="backgroundColor">音频画布背景</label
             ><input id="backgroundColor" type="color" value="#111820" />
           </div>
-          <label class="field-label" for="colorMode">鼓点配色方式</label>
-          <select id="colorMode">
-            <option value="solid">纯色</option>
-            <option value="alternate">双色交替 · 汇合时左右分色</option>
-            <option value="strength">随强度混色 · 弱拍到强拍</option>
-            <option value="loudness">随鼓点分贝深浅 · 越响越亮</option>
-          </select>
+          <div id="colorModeControls">
+            <label id="colorModeLabel" class="field-label" for="colorMode"
+              >鼓点配色方式</label
+            >
+            <select id="colorMode">
+              <option value="solid">纯色</option>
+              <option value="alternate">双色交替 · 汇合时左右分色</option>
+              <option value="strength">随强度混色 · 弱拍到强拍</option>
+              <option value="loudness">随鼓点分贝深浅 · 越响越亮</option>
+            </select>
+          </div>
           <div id="loudnessControls" hidden>
             <div class="input-row">
               <label
@@ -443,176 +589,179 @@
               dBFS；手工或旧项目拍点使用强度估算。图片图案同步调整亮度。
             </p>
           </div>
-          <label class="field-label" for="trackType">节拍条类型</label>
-          <select id="trackType">
-            <option value="classic">标准节拍条</option>
-            <option value="converge">双侧汇合 · 竖线节拍条</option>
-          </select>
-          <label class="field-label" for="pattern">鼓点图案</label>
-          <div
-            id="patternChoices"
-            class="pattern-grid"
-            role="group"
-            aria-label="鼓点图案"
-          ></div>
-          <select id="pattern" aria-label="鼓点图案" class="sr-only">
-            <option value="circle">圆点</option>
-            <option value="bar">竖线</option>
-            <option value="diamond">菱形</option>
-            <option value="triangle">三角</option>
-            <option value="star">星芒</option>
-            <option value="pill">胶囊</option>
-            <option value="hexagon">六边形</option>
-            <option value="heart">心形</option>
-            <option value="custom">自定义图片</option>
-          </select>
-          <label class="button quiet full pattern-upload" for="patternFile">
-            <img id="patternThumbnail" alt="自定义图案缩略图" hidden /><span
-              id="patternUploadLabel"
-              >上传自定义图案</span
-            >
-            <input
-              id="patternFile"
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              hidden
-            />
-          </label>
-          <p id="patternHint" class="field-note pattern-hint">
-            PNG / JPG / WebP，最大 2 MB；随项目文件保存。
-          </p>
-          <label class="field-label" for="motion">鼓点运动</label>
-          <select id="motion">
-            <option value="right-left">从右侧驶向命中线</option>
-            <option value="left-right">从左侧驶向命中线</option>
-            <option value="meet">双侧出发，中间汇合</option>
-          </select>
-          <p id="motionHint" class="field-note"></p>
-          <details class="marker-design">
-            <summary>命中竖线与自定义标记</summary>
-            <label class="field-label" for="markerPattern">命中标记图案</label>
-            <select id="markerPattern">
-              <option value="line">竖线</option>
-              <option value="circle">圆形</option>
+          <div id="beatDesignControls">
+            <label class="field-label" for="pattern">鼓点图案</label>
+            <div
+              id="patternChoices"
+              class="pattern-grid"
+              role="group"
+              aria-label="鼓点图案"
+            ></div>
+            <select id="pattern" aria-label="鼓点图案" class="sr-only">
+              <option value="circle">圆点</option>
+              <option value="bar">竖线</option>
               <option value="diamond">菱形</option>
+              <option value="triangle">三角</option>
               <option value="star">星芒</option>
+              <option value="pill">胶囊</option>
+              <option value="hexagon">六边形</option>
               <option value="heart">心形</option>
               <option value="custom">自定义图片</option>
             </select>
-            <div class="color-field">
-              <label for="markerColor">标记颜色</label
-              ><input id="markerColor" type="color" value="#ffffff" />
-            </div>
-            <div class="field-head">
-              <label for="markerScale">标记大小</label
-              ><output id="markerScaleValue">1×</output>
-            </div>
-            <input
-              id="markerScale"
-              type="range"
-              min="0.5"
-              max="2"
-              value="1"
-              step="0.05"
-            />
-            <label class="button quiet full pattern-upload" for="markerFile"
-              ><img id="markerThumbnail" alt="命中标记缩略图" hidden /><span
-                >上传命中线图案</span
-              ><input
-                id="markerFile"
+            <label class="button quiet full pattern-upload" for="patternFile">
+              <img id="patternThumbnail" alt="自定义图案缩略图" hidden /><span
+                id="patternUploadLabel"
+                >上传自定义图案</span
+              >
+              <input
+                id="patternFile"
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
                 hidden
-            /></label>
-            <p class="field-note">
-              与移动鼓点图案独立；PNG / JPG / WebP，最大 2
-              MB，保留比例与透明度。
+              />
+            </label>
+            <p id="patternHint" class="field-note pattern-hint">
+              PNG / JPG / WebP，最大 2 MB；随项目文件保存。
             </p>
-          </details>
-          <label class="field-label" for="hitEffect">命中动效</label>
-          <select id="hitEffect">
-            <option value="ring">涟漪扩散</option>
-            <option value="flash">闪光脉冲</option>
-            <option value="burst">粒子爆闪</option>
-            <option value="none">关闭动效</option>
-          </select>
-          <div id="hitControls">
+            <label class="field-label" for="motion">鼓点运动</label>
+            <select id="motion">
+              <option value="right-left">从右侧驶向命中线</option>
+              <option value="left-right">从左侧驶向命中线</option>
+              <option value="meet">双侧出发，中间汇合</option>
+            </select>
+            <p id="motionHint" class="field-note"></p>
+            <details class="marker-design">
+              <summary>命中竖线与自定义标记</summary>
+              <label class="field-label" for="markerPattern"
+                >命中标记图案</label
+              >
+              <select id="markerPattern">
+                <option value="line">竖线</option>
+                <option value="circle">圆形</option>
+                <option value="diamond">菱形</option>
+                <option value="star">星芒</option>
+                <option value="heart">心形</option>
+                <option value="custom">自定义图片</option>
+              </select>
+              <div class="color-field">
+                <label for="markerColor">标记颜色</label
+                ><input id="markerColor" type="color" value="#ffffff" />
+              </div>
+              <div class="field-head">
+                <label for="markerScale">标记大小</label
+                ><output id="markerScaleValue">1×</output>
+              </div>
+              <input
+                id="markerScale"
+                type="range"
+                min="0.5"
+                max="2"
+                value="1"
+                step="0.05"
+              />
+              <label class="button quiet full pattern-upload" for="markerFile"
+                ><img id="markerThumbnail" alt="命中标记缩略图" hidden /><span
+                  >上传命中线图案</span
+                ><input
+                  id="markerFile"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  hidden
+              /></label>
+              <p class="field-note">
+                与移动鼓点图案独立；PNG / JPG / WebP，最大 2
+                MB，保留比例与透明度。
+              </p>
+            </details>
+            <label class="field-label" for="hitEffect">命中动效</label>
+            <select id="hitEffect">
+              <option value="ring">涟漪扩散</option>
+              <option value="flash">闪光脉冲</option>
+              <option value="burst">粒子爆闪</option>
+              <option value="none">关闭动效</option>
+            </select>
+            <div id="hitControls">
+              <div class="field-head">
+                <label for="hitDuration">动效时长</label
+                ><output id="hitDurationValue">0.45 秒</output>
+              </div>
+              <input
+                id="hitDuration"
+                type="range"
+                min="0.15"
+                max="1.2"
+                step="0.05"
+                value="0.45"
+              />
+              <div class="field-head">
+                <label for="effectIntensity">动效强度</label
+                ><output id="effectIntensityValue">1×</output>
+              </div>
+              <input
+                id="effectIntensity"
+                type="range"
+                min="0.25"
+                max="2"
+                step="0.05"
+                value="1"
+              />
+            </div>
             <div class="field-head">
-              <label for="hitDuration">动效时长</label
-              ><output id="hitDurationValue">0.45 秒</output>
+              <label for="beatScale">鼓点大小</label
+              ><output id="beatScaleValue">1×</output>
             </div>
             <input
-              id="hitDuration"
+              id="beatScale"
               type="range"
-              min="0.15"
-              max="1.2"
-              step="0.05"
-              value="0.45"
-            />
-            <div class="field-head">
-              <label for="effectIntensity">动效强度</label
-              ><output id="effectIntensityValue">1×</output>
-            </div>
-            <input
-              id="effectIntensity"
-              type="range"
-              min="0.25"
-              max="2"
+              min="0.5"
+              max="1.5"
               step="0.05"
               value="1"
             />
           </div>
-          <div class="field-head">
-            <label for="beatScale">鼓点大小</label
-            ><output id="beatScaleValue">1×</output>
-          </div>
-          <input
-            id="beatScale"
-            type="range"
-            min="0.5"
-            max="1.5"
-            step="0.05"
-            value="1"
-          />
           <div class="divider"></div>
           <div class="field-head">
             <label for="position">垂直位置</label
             ><output id="positionValue">82%</output>
           </div>
           <input id="position" type="range" min="5" max="95" value="82" />
-          <div class="field-head">
-            <label for="barWidth">轨道宽度</label
-            ><output id="barWidthValue">80%</output>
+          <div id="barWidthControls">
+            <div class="field-head">
+              <label id="barWidthLabel" for="barWidth">轨道宽度</label
+              ><output id="barWidthValue">80%</output>
+            </div>
+            <input id="barWidth" type="range" min="20" max="95" value="80" />
           </div>
-          <input id="barWidth" type="range" min="20" max="95" value="80" />
-          <div class="field-head">
-            <label for="barHeight">轨道高度</label
-            ><output id="barHeightValue">44 px</output>
+          <div id="beatGeometryControls">
+            <div class="field-head">
+              <label for="barHeight">轨道高度</label
+              ><output id="barHeightValue">44 px</output>
+            </div>
+            <input id="barHeight" type="range" min="12" max="120" value="44" />
+            <div class="field-head">
+              <label for="speed">提前可见时长</label
+              ><output id="speedValue">3 秒</output>
+            </div>
+            <input
+              id="speed"
+              type="range"
+              min="1"
+              max="8"
+              step="0.25"
+              value="3"
+            />
+            <div class="field-head">
+              <label for="marker">命中线位置</label
+              ><output id="markerValue">15%</output>
+            </div>
+            <input id="marker" type="range" min="5" max="50" value="15" />
           </div>
-          <input id="barHeight" type="range" min="12" max="120" value="44" />
-          <div class="field-head">
-            <label for="speed">提前可见时长</label
-            ><output id="speedValue">3 秒</output>
-          </div>
-          <input
-            id="speed"
-            type="range"
-            min="1"
-            max="8"
-            step="0.25"
-            value="3"
-          />
-          <div class="field-head">
-            <label for="marker">命中线位置</label
-            ><output id="markerValue">15%</output>
-          </div>
-          <input id="marker" type="range" min="5" max="50" value="15" />
           <div class="divider"></div>
           <div class="tip-card">
             <span>✳</span>
             <div>
               <strong>你的节奏，你来掌控</strong>
-              <p>先自动生成，再逐拍微调。预览和导出使用相同的轨道参数。</p>
+              <p>节拍可逐拍微调；频谱直接随音轨变化。预览和导出共用参数。</p>
             </div>
           </div>
           <button id="resetStyle" class="quiet full">恢复默认样式</button>

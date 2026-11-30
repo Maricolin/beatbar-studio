@@ -2,6 +2,12 @@ import { DEFAULT_STYLE, PALETTES, PATTERNS, drawTrack } from "./visuals.js";
 import { createTimeline } from "./timeline.js";
 import { exportFilename, createExportDestination } from "./export.js";
 import { createProjectManager } from "./projects.js";
+import {
+  createSpectrumLoader,
+  isSpectrumType,
+  SPECTRUM_PRESETS,
+  applySpectrumPreset,
+} from "./spectrum.js";
 
 const $ = (id) => document.getElementById(id);
 const video = $("video"),
@@ -63,6 +69,57 @@ async function api(path, body) {
     throw error;
   }
   return r.json();
+}
+const spectrumLoader = createSpectrumLoader({
+  request: api,
+  onChange(view) {
+    $("spectrumStatus").textContent =
+      view.message +
+      (view.status === "loading"
+        ? " · " + Math.round(view.progress) + "%"
+        : "");
+    $("spectrumStatus").classList.toggle(
+      "danger-text",
+      ["error", "unsupported"].includes(view.status),
+    );
+    $("spectrumStatus").dataset.status = view.status;
+    $("retrySpectrum").hidden = view.status !== "error";
+    $("cancelSpectrum").hidden = view.status !== "loading";
+    drawOverlay();
+  },
+});
+$("retrySpectrum").onclick = () => spectrumLoader.load(state.media, true);
+$("cancelSpectrum").onclick = () => spectrumLoader.cancel(true);
+function syncSpectrum() {
+  const active = isSpectrumType(state.style.trackType);
+  $("spectrumControls").hidden = !active;
+  $("beatDesignControls").hidden = active;
+  $("beatGeometryControls").hidden = active;
+  $("barWidthControls").hidden = state.style.trackType === "spectrum-ring";
+  $("spectrumRotationControls").hidden =
+    state.style.trackType !== "spectrum-ring";
+  $("colorModeControls").hidden =
+    active && state.style.spectrumFill === "gradient";
+  $("barWidthLabel").textContent = active ? "频谱宽度" : "轨道宽度";
+  $("colorModeLabel").textContent = active ? "频谱配色方式" : "鼓点配色方式";
+  const options = $("colorMode").options;
+  options[1].textContent = active
+    ? "相邻频带双色交替"
+    : "双色交替 · 汇合时左右分色";
+  options[2].textContent = active
+    ? "随频带能量混色"
+    : "随强度混色 · 弱拍到强拍";
+  options[3].textContent = active
+    ? "随频带能量深浅 · 越强越亮"
+    : "随鼓点分贝深浅 · 越响越亮";
+  $("stylePreviewNote").textContent = active
+    ? state.media
+      ? "实际音轨 / 当前时刻"
+      : "导入音轨后预览"
+    : "实时动效";
+  if (active && state.media && spectrumLoader.getState().status === "idle")
+    spectrumLoader.load(state.media);
+  else if (!active) spectrumLoader.cancel();
 }
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const num = (id) => Number($(id).value);
@@ -267,6 +324,7 @@ async function upload(file) {
 }
 function setMedia(m) {
   state.media = m;
+  spectrumLoader.setMedia(m);
   state.pendingProject = null;
   $("missingMedia").hidden = true;
   state.beats = [];
@@ -652,6 +710,7 @@ function drawOverlay() {
     state.style,
     customPattern,
     customMarker,
+    spectrumLoader.getState().spectrum,
   );
 }
 const colorKeys = [
@@ -661,9 +720,18 @@ const colorKeys = [
   "backgroundColor",
   "markerColor",
 ];
-const percentKeys = ["position", "barWidth", "marker"];
+const percentKeys = [
+  "position",
+  "barWidth",
+  "marker",
+  "spectrumScale",
+  "spectrumGlow",
+  "spectrumGap",
+];
 const numericKeys = [
   ...percentKeys,
+  "spectrumGain",
+  "spectrumRotation",
   "barHeight",
   "speed",
   "beatScale",
@@ -672,6 +740,28 @@ const numericKeys = [
   "markerScale",
 ];
 function renderStyleChoices() {
+  for (const preset of SPECTRUM_PRESETS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.spectrumPreset = preset.id;
+    button.title = preset.name + "：" + preset.note;
+    button.innerHTML =
+      '<span class="palette-colors"><i></i><i></i><i></i></span><strong></strong><small></small>';
+    button.querySelector("strong").textContent = preset.name;
+    button.querySelector("small").textContent = preset.note;
+    [
+      preset.style.color,
+      preset.style.secondaryColor,
+      preset.style.backgroundColor,
+    ].forEach((color, index) => {
+      button.querySelectorAll("i")[index].style.background = color;
+    });
+    button.onclick = () => {
+      state.style = applySpectrumPreset(state.style, preset.id);
+      syncStyle();
+    };
+    $("spectrumPresets").append(button);
+  }
   for (const palette of PALETTES) {
     const button = document.createElement("button");
     button.type = "button";
@@ -715,6 +805,9 @@ function syncStyle() {
     "hitEffect",
     "colorMode",
     "trackType",
+    "spectrumBands",
+    "spectrumFill",
+    "spectrumCap",
     "markerPattern",
   ])
     $(key).value = state.style[key];
@@ -740,12 +833,16 @@ function syncStyle() {
     hitDuration: " 秒",
     effectIntensity: "×",
     markerScale: "×",
+    spectrumGain: "×",
+    spectrumRotation: "°",
   }))
     $(key + "Value").value = state.style[key] + suffix;
   const meet =
     state.style.motion === "meet" || state.style.trackType === "converge";
   $("motion").disabled = state.style.trackType === "converge";
-  $("loudnessControls").hidden = state.style.colorMode !== "loudness";
+  $("loudnessControls").hidden =
+    isSpectrumType(state.style.trackType) ||
+    state.style.colorMode !== "loudness";
   $("dbFloor").value = state.style.dbFloor;
   $("dbCeiling").value = state.style.dbCeiling;
   $("markerThumbnail").hidden = !state.style.markerImage;
@@ -777,6 +874,21 @@ function syncStyle() {
     .forEach((b) =>
       b.classList.toggle("selected", b.dataset.color === state.style.color),
     );
+  $("spectrumBaseline").checked = state.style.spectrumBaseline;
+  let activePreset = null;
+  for (const button of document.querySelectorAll("[data-spectrum-preset]")) {
+    const preset = SPECTRUM_PRESETS.find(
+      (item) => item.id === button.dataset.spectrumPreset,
+    );
+    const selected = Object.entries(preset.style).every(
+      ([key, value]) => state.style[key] === value,
+    );
+    button.classList.toggle("selected", selected);
+    button.setAttribute("aria-pressed", String(selected));
+    if (selected) activePreset = preset;
+  }
+  $("spectrumPresetName").textContent = activePreset?.name || "自定义";
+  syncSpectrum();
   drawTimeline();
   drawOverlay();
   projectManager?.changed();
@@ -794,6 +906,9 @@ for (const id of [
   "hitEffect",
   "colorMode",
   "trackType",
+  "spectrumBands",
+  "spectrumFill",
+  "spectrumCap",
   "markerPattern",
 ])
   $(id).onchange = () => {
@@ -807,13 +922,23 @@ for (const id of [
       $("markerFile").click();
       return;
     }
-    state.style[id] = $(id).value;
+    if (
+      id === "trackType" &&
+      isSpectrumType($(id).value) &&
+      !isSpectrumType(state.style.trackType)
+    )
+      state.style.position = 0.5;
+    state.style[id] = id === "spectrumBands" ? num(id) : $(id).value;
     if (id === "trackType" && state.style.trackType === "converge") {
       state.style.motion = "meet";
       state.style.pattern = "bar";
     }
     syncStyle();
   };
+$("spectrumBaseline").onchange = () => {
+  state.style.spectrumBaseline = $("spectrumBaseline").checked;
+  syncStyle();
+};
 async function loadPattern(data) {
   if (
     typeof data !== "string" ||
@@ -925,10 +1050,11 @@ function drawStyleDemo(now) {
     canvas.width,
     canvas.height,
     demoBeats,
-    time,
+    isSpectrumType(state.style.trackType) ? playhead() : time,
     { ...state.style, position: 0.5, barHeight: 30, barWidth: 0.9 },
     customPattern,
     customMarker,
+    spectrumLoader.getState().spectrum,
   );
 }
 renderStyleChoices();
@@ -993,13 +1119,21 @@ for (const input of document.querySelectorAll("input[name=mode]"))
   input.onchange = updateExportName;
 $("openExport").onclick = () => {
   if (requireMedia()) {
+    if (isSpectrumType(state.style.trackType) && !state.media.hasAudio) {
+      toast("当前视频没有音轨，无法导出音频频谱", true);
+      return;
+    }
     updateExportName();
     $("exportDialog").showModal();
   }
 };
 $("startExport").onclick = async () => {
   if (!requireMedia() || state.busy) return;
-  if (!state.beats.length) {
+  if (isSpectrumType(state.style.trackType) && !state.media.hasAudio) {
+    toast("当前视频没有音轨，无法导出音频频谱", true);
+    return;
+  }
+  if (!isSpectrumType(state.style.trackType) && !state.beats.length) {
     toast("请先添加拍点再导出", true);
     return;
   }
@@ -1190,6 +1324,11 @@ async function prepareProject(p, knownMedia) {
     markerScale: [0.5, 2],
     dbFloor: [-96, -6],
     dbCeiling: [-24, 0],
+    spectrumGain: [0.25, 4],
+    spectrumScale: [0.1, 0.9],
+    spectrumGlow: [0, 1],
+    spectrumGap: [0, 0.75],
+    spectrumRotation: [-180, 180],
   };
   for (const [key, [a, b]] of Object.entries(ranges)) {
     const v = Number(p.style?.[key]);
@@ -1211,7 +1350,19 @@ async function prepareProject(p, knownMedia) {
     ["solid", "alternate", "strength", "loudness"].includes(p.style?.colorMode)
   )
     style.colorMode = p.style.colorMode;
-  if (["classic", "converge"].includes(p.style?.trackType))
+  if (["solid", "gradient"].includes(p.style?.spectrumFill))
+    style.spectrumFill = p.style.spectrumFill;
+  if (["round", "square"].includes(p.style?.spectrumCap))
+    style.spectrumCap = p.style.spectrumCap;
+  if (typeof p.style?.spectrumBaseline === "boolean")
+    style.spectrumBaseline = p.style.spectrumBaseline;
+  if ([16, 32, 64].includes(p.style?.spectrumBands))
+    style.spectrumBands = p.style.spectrumBands;
+  if (
+    ["classic", "converge", "spectrum-bars", "spectrum-ring"].includes(
+      p.style?.trackType,
+    )
+  )
     style.trackType = p.style.trackType;
   if (
     ["line", "circle", "diamond", "star", "heart", "custom"].includes(
@@ -1266,6 +1417,7 @@ const initialProjectInputs = Object.fromEntries(
 function clearMedia() {
   pausePlayback();
   state.media = null;
+  spectrumLoader.setMedia(null);
   state.pendingProject = null;
   for (const player of [video, audio]) {
     player.removeAttribute("src");

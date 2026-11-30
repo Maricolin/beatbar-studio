@@ -1504,3 +1504,52 @@ select:focus-visible {
     width: 100%;
   }
 }
+
+.spectrum-controls {
+  margin-top: 12px;
+  padding: 0 12px 8px;
+  border-left: 2px solid var(--accent);
+  background: var(--surface);
+  border-radius: 0 7px 7px 0;
+}
+.spectrum-controls .field-note {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.spectrum-controls .input-row {
+  flex-wrap: wrap;
+}
+.spectrum-presets button {
+  min-height: 78px;
+  align-items: stretch;
+  text-align: left;
+  font-size: 11px;
+}
+.spectrum-presets strong {
+  font-weight: 600;
+}
+.spectrum-presets small {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+.spectrum-presets .palette-colors {
+  height: 9px;
+}
+.spectrum-beauty {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.spectrum-beauty summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text);
+  padding: 4px 0;
+}
+.spectrum-beauty .input-row {
+  margin-top: 12px;
+}
+.spectrum-baseline {
+  margin-top: 12px;
+}

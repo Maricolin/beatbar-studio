@@ -20,22 +20,26 @@ $env:BEATBAR_DATA_DIR = "$PWD\artifacts\learning-qa-data"
 
 ## 测试分层
 
-| 命令 / 文件                                                | 验证目的                                                             |
-| ---------------------------------------------------------- | -------------------------------------------------------------------- |
-| `pnpm check`                                               | 原生 JS 语法与 Prettier 格式                                         |
-| `pnpm test:unit`                                           | 时间坐标、响度颜色、保存句柄/重名，以及学习中心异步与安全渲染        |
-| `pnpm test:projects`                                       | 防抖、并发保存、失败阻断、修订冲突、异步导入与恢复                   |
-| `pnpm test:docs`                                           | 文档链接/目录、AST 索引新鲜度、样例格式/音频与教学数字一致性         |
-| `python -m unittest discover -s backend -p "test_*.py" -v` | 媒体探测、检测算法、Pillow/编码、Range、文件名、项目 CRUD 与写盘失败 |
-| `scripts/browser-test.mjs`                                 | 基础素材、分析、编辑与三种输出                                       |
-| `scripts/visual-browser-test.mjs`                          | 新视觉、纯音乐、自定义图案和输出                                     |
-| `scripts/studio-browser-test.mjs`                          | 时间轴缩放/拖动、样式与命名保存                                      |
-| `scripts/project-browser-test.mjs`                         | 项目新建/切换/刷新/缺失素材/失败保护                                 |
-| `scripts/help-browser-test.mjs`                            | 学习入口、导航/历史、搜索、样例下载、安全渲染与窄屏阅读              |
+| 命令 / 文件                                                | 验证目的                                                                     |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `pnpm check`                                               | 原生 JS 语法与 Prettier 格式                                                 |
+| `pnpm test:unit`                                           | 时间坐标、响度颜色、保存句柄/重名，以及学习中心异步、安全渲染与频谱定位/竞态 |
+| `pnpm test:projects`                                       | 防抖、并发保存、失败阻断、修订冲突、异步导入与恢复                           |
+| `pnpm test:docs`                                           | 文档链接/目录、AST 索引新鲜度、样例格式/音频与教学数字一致性                 |
+| `python -m unittest discover -s backend -p "test_*.py" -v` | 媒体探测、检测算法、Pillow/编码、Range、文件名、项目 CRUD 与写盘失败         |
+| `scripts/browser-test.mjs`                                 | 基础素材、分析、编辑与三种输出                                               |
+| `scripts/visual-browser-test.mjs`                          | 新视觉、纯音乐、自定义图案和输出                                             |
+| `scripts/studio-browser-test.mjs`                          | 时间轴缩放/拖动、样式与命名保存                                              |
+| `scripts/project-browser-test.mjs`                         | 项目新建/切换/刷新/缺失素材/失败保护                                         |
+| `scripts/spectrum-browser-test.mjs`                        | 真实音轨横条/环形预览、零拍点六种输出、播放、恢复与375px布局                 |
+| `scripts/spectrum-style-browser-test.mjs`                  | 四套预设、六个美化字段、保存/刷新/JSON、六视频、375px/1280px控件             |
+| `scripts/help-browser-test.mjs`                            | 学习入口、导航/历史、搜索、样例下载、安全渲染与窄屏阅读                      |
 
 学习中心状态断言也可单独执行 `pnpm test:help-unit`；它在受控 DOM / fetch 中覆盖加载期间搜索、旧响应、失败重试和 Markdown 复制，不代替真实浏览器的布局或 HTTP 集成回归。
 
 Python 命令在激活虚拟环境后执行；也可显式使用 `.venv\Scripts\python.exe`。合成检测测试只覆盖所构造的信号，不代表所有真实混音的准确率。
+
+频谱单元可单独执行 `pnpm test:spectrum`；后端 `backend/test_spectrum.py` 覆盖信号、缓存、取消、配色和 API，以及渐变缓存副本、半透明柔光、静音、小画布、间隙/端点和旋转边界。前端还覆盖预设不可变应用及离屏画布复用。浏览器专项读取 `artifacts/spectrum-fixtures/tone-shift.wav` 与 `no-audio.mp4`；下方 `scripts/generate-fixtures.py` 会一起生成这两份素材：4 秒低频弱/强→高频→静音音轨，以及 1 秒无音轨视频。
 
 ## 浏览器回归方法
 
@@ -49,9 +53,11 @@ node scripts/project-browser-test.mjs 62880
 node scripts/studio-browser-test.mjs 62880
 node scripts/visual-browser-test.mjs 62880
 node scripts/browser-test.mjs 62880
+node scripts/spectrum-browser-test.mjs 62880
+node scripts/spectrum-style-browser-test.mjs 62880
 ```
 
-Chrome 安装在其他目录时替换路径。脚本写测试报告到 artifacts；完成后关闭专用浏览器和服务。文件选择器的自动化使用受控替身，不能替代在目标浏览器中的手工权限体验验证。
+Chrome 安装在其他目录时替换路径。脚本写测试报告到 artifacts；完成后关闭专用浏览器和服务。文件选择器的自动化使用受控替身，不能替代在目标浏览器中的手工权限体验验证。频谱回放的严格像素比较前先预热画布读回：Chrome 可能因连续 getImageData 切换栅格化路径，固定输入的早期帧也会出现微小反锯齿差异；预热后仍使用完全相等断言，不放宽容差。
 
 ## 如何维护这套文档
 

@@ -26,6 +26,8 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageDraw, ImageOps, ImageEnhance
 from urllib.parse import quote
 from backend.detection import detect_beats
+from backend.spectrum import (SpectrumData, SPECTRUM_TYPES, compute_spectrum, render_spectrum,
+                              load_cache as load_spectrum_cache, save_cache as save_spectrum_cache)
 from backend.projects import create_router as create_projects_router
 from pydantic import BaseModel, Field, field_validator, model_validator
 from scipy.signal import butter, find_peaks, sosfiltfilt, stft
@@ -420,6 +422,59 @@ def start_analysis(req: AnalyzeRequest) -> dict[str, str]:
     return {"id": job.id}
 
 
+class SpectrumRequest(BaseModel):
+    mediaId: str = Field(min_length=1, max_length=128)
+
+
+def _spectrum_location(media: Media):
+    stat = media.path.stat()
+    signature = f"{media.id}:{stat.st_size}:{stat.st_mtime_ns}"
+    return DATA_ROOT / "spectra" / f"{media.id}-v1.npz", signature
+
+
+def _get_spectrum(media: Media, cancel: threading.Event, progress=None) -> SpectrumData:
+    if not media.has_audio:
+        raise ValueError("当前素材没有音轨，无法生成音频频谱。")
+    if cancel.is_set():
+        raise RuntimeError("Cancelled")
+    path, signature = _spectrum_location(media)
+    spectrum = load_spectrum_cache(path, media.duration, signature)
+    if spectrum is not None:
+        return spectrum
+    if progress:
+        progress(5, "解码音轨并准备频谱")
+    signal = _decode_audio(media, cancel)
+    spectrum = compute_spectrum(signal, media.duration, cancel, progress)
+    del signal
+    save_spectrum_cache(path, spectrum, signature, cancel)
+    return spectrum
+
+
+def _run_spectrum(job: Job, req: SpectrumRequest):
+    try:
+        _set_job(job, status="running", progress=2, message="准备音轨频谱")
+        spectrum = _get_spectrum(_load_media(req.mediaId), job.cancel_event,
+                                 lambda p, m: _set_job(job, progress=p, message=m))
+        del spectrum
+        if job.cancel_event.is_set():
+            raise RuntimeError("Cancelled")
+        # Keep only a disk-cache reference in the job registry, not a large base64 copy.
+        _set_job(job, status="done", progress=100, message="频谱分析完成", result={"mediaId": req.mediaId})
+    except Exception as exc:
+        message = "任务已取消。" if isinstance(exc, RuntimeError) and str(exc) == "Cancelled" else str(exc)
+        _set_job(job, status="error", progress=100, message=message, error=message)
+
+
+@app.post("/api/spectrum", status_code=202)
+def start_spectrum(req: SpectrumRequest) -> dict[str, str]:
+    media = _load_media(req.mediaId)
+    if not media.has_audio:
+        raise HTTPException(status_code=422, detail="当前素材没有音轨，请使用音频或带音轨的视频。")
+    job = _create_job("spectrum")
+    EXECUTOR.submit(_run_spectrum, job, req)
+    return {"id": job.id}
+
+
 class Beat(BaseModel):
     time: float = Field(ge=0, le=MAX_MEDIA_SECONDS)
     strength: float = Field(ge=0, le=1)
@@ -443,7 +498,16 @@ class Style(BaseModel):
     effectIntensity: float = Field(1.0, ge=0.25, le=2)
     beatScale: float = Field(1.0, ge=0.5, le=1.5)
     patternImage: str | None = Field(None, max_length=2_800_000)
-    trackType: str = Field("classic", pattern="^(classic|converge)$")
+    trackType: str = Field("classic", pattern="^(classic|converge|spectrum-bars|spectrum-ring)$")
+    spectrumBands: int = 32
+    spectrumGain: float = Field(1.5, ge=0.25, le=4)
+    spectrumScale: float = Field(0.6, ge=0.1, le=0.9)
+    spectrumFill: str = Field("solid", pattern="^(solid|gradient)$")
+    spectrumGlow: float = Field(0, ge=0, le=1)
+    spectrumGap: float = Field(0.3, ge=0, le=0.75)
+    spectrumCap: str = Field("round", pattern="^(round|square)$")
+    spectrumBaseline: bool = True
+    spectrumRotation: float = Field(0, ge=-180, le=180)
     markerPattern: str = Field("line", pattern="^(line|circle|diamond|star|heart|custom)$")
     markerColor: str = "#ffffff"
     markerScale: float = Field(1, ge=0.5, le=2)
@@ -455,6 +519,13 @@ class Style(BaseModel):
     @classmethod
     def valid_color(cls, value: str):
         _parse_color(value)
+        return value
+
+    @field_validator("spectrumBands")
+    @classmethod
+    def valid_spectrum_bands(cls, value: int):
+        if value not in {16, 32, 64}:
+            raise ValueError("频带数量必须为 16、32 或 64。")
         return value
 
     @field_validator("colorMode")
@@ -620,8 +691,10 @@ def _beat_color(style: Style, index: int, strength: float, side: int = 0, db=Non
 
 
 def _render_overlay(width: int, height: int, beats: list[Beat], t: float, style: Style,
-                    pattern_image: Image.Image | None = None, pattern_cache=None, beat_times=None, marker_image=None):
+                    pattern_image: Image.Image | None = None, pattern_cache=None, beat_times=None, marker_image=None, spectrum=None):
     """Draw the same track as frontend/visuals.js; effects composite above beats."""
+    if style.trackType in SPECTRUM_TYPES:
+        return render_spectrum(width, height, t, style, spectrum, pattern_cache)
     frame = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(frame)
     if style.trackType == "converge":
@@ -725,6 +798,8 @@ def _ffmpeg_export(media: Media, req: ExportRequest, job: Job, output: Path, dur
     frame_count = max(1, int(math.ceil(duration * fps)))
     if frame_count > MAX_EXPORT_FRAMES or frame_count * width * height > MAX_EXPORT_PIXEL_FRAMES:
         raise ValueError(f"导出资源超限：最多 {MAX_EXPORT_FRAMES} 帧且总像素帧不超过 {MAX_EXPORT_PIXEL_FRAMES:,}。请降低分辨率、帧率或媒体时长。")
+    spectrum = (_get_spectrum(media, job.cancel_event, lambda p, m: _set_job(job, progress=2 + int(p * 0.07), message=m))
+                if req.style.trackType in SPECTRUM_TYPES else None)
     bg_color = (0, 255, 0) if req.mode == "green" else (0, 0, 0)
     canvas_color = "0x" + "".join(f"{v:02x}" for v in _parse_color(req.style.backgroundColor))
     pattern_image = _load_pattern_image(req.style.patternImage)
@@ -777,14 +852,14 @@ def _ffmpeg_export(media: Media, req: ExportRequest, job: Job, output: Path, dur
     stderr_thread = threading.Thread(target=drain_stderr, daemon=True)
     stderr_thread.start()
     assert proc.stdin is not None
-    pattern_cache: dict[int, Image.Image] = {}
+    pattern_cache: dict[object, Image.Image] = {}
     beat_times = [beat.time for beat in req.beats]
     try:
         for index in range(frame_count):
             if job.cancel_event.is_set():
                 raise RuntimeError("Cancelled")
             t = index / fps
-            frame = _render_overlay(width, height, req.beats, t, req.style, pattern_image, pattern_cache, beat_times, marker_image)
+            frame = _render_overlay(width, height, req.beats, t, req.style, pattern_image, pattern_cache, beat_times, marker_image, spectrum)
             if req.mode == "green":
                 base = Image.new("RGBA", (width, height), (*bg_color, 255))
                 base.alpha_composite(frame)
@@ -857,9 +932,10 @@ def _run_export(job: Job, req: ExportRequest):
 
 @app.post("/api/export", status_code=202)
 def start_export(req: ExportRequest) -> dict[str, str]:
-    _load_media(req.mediaId)
     # Reject obvious over-budget work before reserving a background worker.
     media = _load_media(req.mediaId)
+    if req.style.trackType in SPECTRUM_TYPES and not media.has_audio:
+        raise HTTPException(status_code=422, detail="当前素材没有音轨，无法导出音频频谱。")
     frames = math.ceil(media.duration * req.fps)
     if frames > MAX_EXPORT_FRAMES or frames * req.width * req.height > MAX_EXPORT_PIXEL_FRAMES:
         raise HTTPException(status_code=413, detail="导出分辨率、帧率或时长超过资源限制。")
@@ -879,17 +955,25 @@ def start_export(req: ExportRequest) -> dict[str, str]:
 
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: str) -> dict[str, Any]:
-    return _job(job_id).snapshot()
+    job = _job(job_id)
+    snapshot = job.snapshot()
+    if job.kind == "spectrum" and snapshot["status"] == "done":
+        media = _load_media(snapshot["result"]["mediaId"])
+        path, signature = _spectrum_location(media)
+        spectrum = load_spectrum_cache(path, media.duration, signature)
+        if spectrum is None:
+            raise HTTPException(status_code=409, detail="频谱缓存失效，请重新分析。")
+        snapshot["result"] = spectrum.payload()
+    return snapshot
 
 
 @app.post("/api/jobs/{job_id}/cancel")
 def cancel_job(job_id: str) -> dict[str, Any]:
     job = _job(job_id)
     with job.lock:
-        if job.status in {"done", "error"}:
-            return job.snapshot()
-        job.cancel_event.set()
-        job.message = "正在取消任务…"
+        if job.status not in {"done", "error"}:
+            job.cancel_event.set()
+            job.message = "正在取消任务…"
     return job.snapshot()
 
 

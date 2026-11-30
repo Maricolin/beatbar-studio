@@ -14,6 +14,19 @@ assert.equal(catalog.documents.length, 11);
 assert.equal(new Set(catalog.documents.map((entry) => entry.id)).size, 11);
 let links = 0;
 const articles = new Map();
+function markdownLinks(text) {
+  const prose = text
+    .replace(/^```[^\n]*\n[\s\S]*?^```\s*$/gm, "")
+    .replace(/`[^`\n]*`/g, "");
+  return [...prose.matchAll(/\[[^\]\n]+\]\(([^\s)]+)\)/g)];
+}
+assert.deepEqual(
+  markdownLinks(
+    "`target[name](...args)`\n```js\n[fake](missing.md)\n```\n[guide](guide.md)",
+  ).map((match) => match[1]),
+  ["guide.md"],
+  "Code fragments are not document links; real links remain checked",
+);
 for (const entry of catalog.documents) {
   assert.match(entry.id, /^[A-Za-z0-9-]+$/);
   assert.equal(entry.file, entry.id + ".md");
@@ -32,8 +45,7 @@ for (const entry of catalog.documents) {
   articles.set(entry.file, text);
 }
 for (const [file, text] of articles) {
-  const prose = text.replace(/^```[^\n]*\n[\s\S]*?^```\s*$/gm, "");
-  for (const match of prose.matchAll(/\[[^\]\n]+\]\(([^\s)]+)\)/g)) {
+  for (const match of markdownLinks(text)) {
     const href = match[1];
     if (/^https?:\/\//.test(href)) continue;
     const [relative, hash] = href.split("#");

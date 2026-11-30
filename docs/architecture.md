@@ -9,16 +9,18 @@ BeatBar 是单机运行的浏览器工作台。前端是原生 ES Modules，直�
   └─ app.js：编辑状态与界面事件
       ├─ timeline.js：时间轴坐标、视口与手势
       ├─ visuals.js：样式模型与 Canvas 预览
+      ├─ spectrum.js：频谱加载、定位采样与绘制
       ├─ projects.js：保存、项目库与安全切换
       └─ export.js：浏览器保存位置与流式写入
              │ 同源 HTTP / JSON / 媒体 Range
 FastAPI / backend/main.py
   ├─ detection.py：PCM → 起音 → BPM / 强度 / 响度
+  ├─ spectrum.py：PCM → 可定位频谱 / 缓存 / RGBA
   ├─ projects.py：项目文件 CRUD 与 revision
-  ├─ 工作线程池（2 workers）→ 分析任务 / 导出任务
+  ├─ 工作线程池（2 workers）→ 拍点任务 / 频谱任务 / 导出任务
   └─ FFmpeg 子进程 ← Pillow RGBA 帧 / 音视频素材
              │
-data/media、data/projects、data/exports
+data/media、data/projects、data/exports、data/spectra
 ```
 
 ## 全部维护目录
@@ -27,11 +29,13 @@ data/media、data/projects、data/exports
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------- |
 | `backend/main.py`                                      | API 入口、媒体与任务模型、上传、音频解码、Pillow 渲染、FFmpeg、文件响应、静态资源挂载 |
 | `backend/detection.py`                                 | 可独立测试的自适应多频段起音与稳定节奏过滤算法                                        |
+| `backend/spectrum.py`                                  | 真实音轨 FFT、缓存、定位采样及渐变/柔光 RGBA 绘制                                     |
 | `backend/projects.py`                                  | 独立项目路由、文档校验、修订冲突、原子写盘                                            |
-| `backend/test_*.py`                                    | 媒体/导出集成、检测、Studio 细节、项目持久化、学习资源五组测试                        |
+| `backend/test_*.py`                                    | 媒体/导出集成、检测、Studio 细节、项目持久化、学习资源与音轨频谱六组测试              |
 | `frontend/index.html` / `style.css`                    | 中文工作台的原生控件、对话框与响应式外观                                              |
 | `frontend/app.js`                                      | 业务编排和状态真源；将几个独立前端模块连接起来                                        |
 | `frontend/timeline.js` / `visuals.js`                  | 编辑视口与播放视觉绘制                                                                |
+| `frontend/spectrum.js`                                 | 异步频谱状态、旧响应隔离、插值、四套美化预设和预览                                    |
 | `frontend/export.js` / `projects.js`                   | 浏览器文件保存策略、项目管理状态机                                                    |
 | `frontend/help.html` / `help.js` / `help.css`          | 文档导航、全文搜索、目录、样例播放下载与响应式阅读                                    |
 | `frontend/markdown.js`                                 | 受限 Markdown 到原生 DOM 的渲染，不执行文档里的 HTML 或脚本                           |
@@ -50,7 +54,7 @@ data/media、data/projects、data/exports
 
 逐个文件的具名符号和实际行号见 [源码符号索引](source-index.md)。静态符号索引不是完整运行时调用图；匿名回调的行为在模块流程说明中归属到对应控件或父流程。
 
-## 六条主要执行链
+## 七条主要执行链
 
 ### 上传与恢复素材
 
@@ -59,6 +63,10 @@ data/media、data/projects、data/exports
 ### 自动识别
 
 分析按钮 → 检查素材和参数 → `startJob` → `POST /api/analyze` 返回任务 ID → 两线程执行池运行 `_run_analysis` → 解码单声道 PCM → `detect_beats` → 前端每约 650 ms 查询任务 → 完成后 `replaceBeats` 写入可撤销的新拍点，并更新参考 BPM。
+
+### 音频频谱可视化
+
+选择横向条状/环状 → createSpectrumLoader → POST /api/spectrum → 单声道解码与分块 FFT 或磁盘缓存 → 查询任务得到 uint8 Base64 → 按当前时间插值并绘制。拍点数组独立，零拍点也可预览和导出。选择美化预设或修改渐变、柔光、间隙、端点、基线和环形角度只改变样式，不重新计算 FFT；样式随项目保存。后端用同一频谱数据、参数和几何重绘，并缓存静态渐变色场，不录制浏览器画布。
 
 ### 手工编辑与实时预览
 
@@ -83,6 +91,7 @@ data/media、data/projects、data/exports
 | 素材与元数据                      | `DATA_ROOT/media/<uuid>.*`、同 ID JSON | 保留，可按 ID 重载                         |
 | 项目记录                          | `DATA_ROOT/projects/<uuid>.json`       | 保留；带 name、revision、时间戳和 project  |
 | 中间及完成的视频                  | `DATA_ROOT/exports`                    | 成品保留，不自动清理                       |
+| 可重新生成的音轨频谱              | `DATA_ROOT/spectra/<uuid>-v1.npz`      | 保留；源文件或算法版本变化后重算           |
 | MEDIA 缓存、JOBS、取消标记        | Python 内存                            | 服务重启清空；素材可重载，任务不可恢复     |
 | 编辑状态、撤销/重做、图片解码对象 | 浏览器内存                             | 部分通过项目恢复，撤销历史不恢复           |
 | 上次打开项目 ID                   | 浏览器 localStorage                    | 同一来源和浏览器配置中记忆，可能被用户清除 |

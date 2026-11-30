@@ -89,6 +89,15 @@ await cdp("Runtime.enable");
 await until(
   'document.getElementById("connection").textContent.includes("已连接")',
 );
+await until('!document.getElementById("newProject").disabled');
+await click("#newProject");
+await until('document.getElementById("newProjectDialog").open');
+await evaluate(
+  'document.getElementById("newProjectName").value="基础回归-"+Date.now();document.getElementById("newProjectForm").requestSubmit()',
+);
+await until(
+  '!document.getElementById("newProjectDialog").open&&document.getElementById("mediaInfo").hidden&&!document.getElementById("videoFile").disabled',
+);
 const root = await cdp("DOM.getDocument");
 const input = await cdp("DOM.querySelector", {
   nodeId: root.root.nodeId,

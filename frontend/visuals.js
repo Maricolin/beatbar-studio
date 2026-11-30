@@ -1,3 +1,5 @@
+import { drawSpectrum, isSpectrumType } from "./spectrum.js";
+
 export const DEFAULT_STYLE = Object.freeze({
   color: "#b7f56c",
   secondaryColor: "#67dce8",
@@ -17,6 +19,15 @@ export const DEFAULT_STYLE = Object.freeze({
   beatScale: 1,
   patternImage: null,
   trackType: "classic",
+  spectrumBands: 32,
+  spectrumGain: 1.5,
+  spectrumScale: 0.6,
+  spectrumFill: "solid",
+  spectrumGlow: 0,
+  spectrumGap: 0.3,
+  spectrumCap: "round",
+  spectrumBaseline: true,
+  spectrumRotation: 0,
   markerPattern: "line",
   markerColor: "#ffffff",
   markerScale: 1,
@@ -236,7 +247,12 @@ export function drawTrack(
   style,
   image = null,
   markerImage = null,
+  spectrum = null,
 ) {
+  if (isSpectrumType(style.trackType)) {
+    drawSpectrum(ctx, width, height, time, style, spectrum);
+    return;
+  }
   if (style.trackType === "converge") style = { ...style, motion: "meet" };
   const bw = width * style.barWidth,
     left = (width - bw) / 2;

@@ -39,11 +39,12 @@ class LearningDocumentationTests(unittest.TestCase):
         self.assertEqual(self.client.get("/learning/missing.md").status_code, 404)
         self.assertEqual(self.client.get("/learning/%2E%2E/backend/main.py").status_code, 404)
 
-    def test_swagger_and_fourteen_business_routes_remain_available(self):
+    def test_swagger_and_fifteen_business_routes_remain_available(self):
         self.assertEqual(self.client.get("/docs").status_code, 200)
         schema = self.client.get("/openapi.json").json()
         operations = [(method, route) for route, methods in schema["paths"].items() if route.startswith("/api/") for method in methods if method in {"get", "post", "put", "patch", "delete"}]
-        self.assertEqual(len(operations), 14)
+        self.assertEqual(len(operations), 15)
+        self.assertIn(("post", "/api/spectrum"), operations)
         self.assertEqual(AnalyzeRequest(mediaId="example").sensitivity, 50)
         self.assertEqual(ExportRequest(mediaId="example").mode, "green")
         self.assertEqual(ExportRequest(mediaId="example").width, 1280)

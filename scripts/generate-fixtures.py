@@ -8,6 +8,7 @@ import wave
 from pathlib import Path
 
 import imageio_ffmpeg
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = ROOT / "artifacts"
@@ -36,4 +37,21 @@ subprocess.run([
     "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
     "-c:a", "aac", "-shortest", "-y", str(video)
 ], check=True, timeout=90)
-print("Generated 8-second 120 BPM audio/video fixtures in the project directory.")
+spectrum_dir = ARTIFACTS / "spectrum-fixtures"
+spectrum_dir.mkdir(exist_ok=True)
+times = np.arange(RATE * 4) / RATE
+signal = np.zeros(times.size, dtype=np.float64)
+for start, end, frequency, amplitude in [(0, .8, 110, .08), (.8, 1.6, 110, .5), (1.6, 2.4, 3000, .5)]:
+    selected = (times >= start) & (times < end)
+    signal[selected] = amplitude * np.sin(2 * np.pi * frequency * times[selected])
+with wave.open(str(spectrum_dir / "tone-shift.wav"), "wb") as output:
+    output.setnchannels(1)
+    output.setsampwidth(2)
+    output.setframerate(RATE)
+    output.writeframes(np.round(signal * 32767).astype("<i2").tobytes())
+subprocess.run([
+    imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error",
+    "-f", "lavfi", "-i", "color=c=0x182332:s=640x360:r=24:d=1", "-an",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-y", str(spectrum_dir / "no-audio.mp4")
+], check=True, timeout=30)
+print("Generated 8-second 120 BPM fixtures and 4-second low/high/silent spectrum fixtures.")

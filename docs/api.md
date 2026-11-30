@@ -1,6 +1,6 @@
 # API 与数据格式
 
-默认基址是本机 `http://127.0.0.1:8000`。以下 14 个接口是业务 API；FastAPI 自动生成的 `/openapi.json` 和 `/docs` 可辅助调试 Pydantic 模型。项目 CRUD 使用手工 Request 解析，Swagger 不会自动列出它的完整请求体，请以本文为准。文档静态资源为 `/learning/*`，帮助页面为 `/help.html`。
+默认基址是本机 `http://127.0.0.1:8000`。以下 15 个接口是业务 API；FastAPI 自动生成的 `/openapi.json` 和 `/docs` 可辅助调试 Pydantic 模型。项目 CRUD 使用手工 Request 解析，Swagger 不会自动列出它的完整请求体，请以本文为准。文档静态资源为 `/learning/*`，帮助页面为 `/help.html`。
 
 ## 路由总表
 
@@ -11,6 +11,7 @@
 | GET    | `/api/media/{media_id}`         | 返回已存素材描述；不存在 404                          |
 | GET    | `/api/media/{media_id}/file`    | 媒体字节，支持单个 Range                              |
 | POST   | `/api/analyze`                  | AnalyzeRequest；202 `{ "id": "任务ID" }`              |
+| POST   | `/api/spectrum`                 | `{ mediaId }`；202 频谱任务，完成返回压缩频谱         |
 | POST   | `/api/export`                   | ExportRequest；202 `{ "id": "任务ID" }`               |
 | GET    | `/api/jobs/{job_id}`            | 状态、进度、文字；完成时有 result，失败时有 error     |
 | POST   | `/api/jobs/{job_id}/cancel`     | 对正在运行的任务请求取消；之后继续查最终状态          |
@@ -62,6 +63,14 @@
 
 done.result 包括 beats、bpm、analysis。每拍 `{ time, strength, loudnessDb }`，时间单位秒。BPM 不确定时为 0；analysis 记录算法、FFT/hop、频段、候选数、保留数、节奏置信度、dBFS 窗口等，不参与项目库的服务级任务恢复。
 
+## 音轨频谱请求
+
+向 `POST /api/spectrum` 发送 `{ "mediaId": "上传返回的ID" }`，得到 202 和任务 ID；沿用 `GET /api/jobs/{id}` 轮询和 cancel 取消接口。没有音轨时在创建任务前返回 422。频谱与拍点识别独立，不会生成或替换拍点。
+
+完成时 result 为 `{ version:1, fps:30, bands:64, frameCount, duration, minHz:40, maxHz:11025, encoding:"u8-base64", data }`。data 是逐帧、逐频带排列的 uint8 字节经 Base64 编码；frameCount 为 `ceil(duration * 30) + 1`，帧 i 对应 i/30 秒，每个值除以 255 得到 0–1 能量。频带从低到高按对数分布；播放时间在相邻帧间插值，再按所选 16/32/64 带取组内最大值并施加增益。该值是经过对数映射和平滑的视觉幅度，不是声压级或设备音量。
+
+服务将频谱缓存在数据目录的 spectra 下，按算法版本及源文件签名校验；切换视觉样式可复用。任务记录只保存缓存引用，完成后查询才生成响应。缓存丢失或失效时，查询旧完成任务返回 409，应重新提交分析；缓存可重新生成，不嵌入项目 JSON。
+
 ## 导出请求
 
 ```json
@@ -78,9 +87,26 @@ done.result 包括 beats、bpm、analysis。每拍 `{ time, strength, loudnessDb
 }
 ```
 
-API 默认 mode=green、1280×720、30 FPS、includeAudio=true。beats 默认空数组，但网页要求至少一拍才允许导出。时间范围 0–1200 秒且不能超过实际素材，强度 0–1，loudnessDb 可空或 -120–6；最多 100,000 拍，按 time 升序。
+API 默认 mode=green、1280×720、30 FPS、includeAudio=true。beats 默认空数组；网页中的经典/双侧汇合需要至少一拍，音频频谱不要求拍点，但必须有音轨。时间范围 0–1200 秒且不能超过实际素材，强度 0–1，loudnessDb 可空或 -120–6；最多 100,000 拍，按 time 升序。
 
-Style 字段分组：颜色 color/secondaryColor/backgroundColor/barColor/markerColor；几何 position/barWidth/barHeight/marker/beatScale/markerScale；运动 speed/motion/trackType；图案 pattern/patternImage、markerPattern/markerImage；动效 hitEffect/hitDuration/effectIntensity；配色 colorMode/dbFloor/dbCeiling。枚举和数值边界可在 `/docs` 的 Style 模型查看。自定义图片使用 PNG/JPEG/WebP 的 base64 Data URL，不能传本机路径或任意 URL。
+Style 字段分组：颜色 color/secondaryColor/backgroundColor/barColor/markerColor；几何 position/barWidth/barHeight/marker/beatScale/markerScale；运动 speed/motion/trackType；图案 pattern/patternImage、markerPattern/markerImage；动效 hitEffect/hitDuration/effectIntensity；配色 colorMode/dbFloor/dbCeiling；频谱 spectrumBands/spectrumGain/spectrumScale；美化 spectrumFill/spectrumGlow/spectrumGap/spectrumCap/spectrumBaseline/spectrumRotation。枚举和数值边界可在 `/docs` 的 Style 模型查看。自定义图片使用 PNG/JPEG/WebP 的 base64 Data URL，不能传本机路径或任意 URL。
+
+音频频谱通过 style.trackType 选择 `spectrum-bars`（横向条状）或 `spectrum-ring`（环状）；原有 `classic` / `converge` 保持兼容。spectrumBands 支持 16、32、64（默认 32），spectrumGain 为 0.25–4（默认 1.5），spectrumScale 为 0.1–0.9（默认 0.6）。position 调整纵向位置，barWidth 调整横条宽度；环状不使用 barWidth。纯色填充中的统一、交替、强度和亮度配色按频带能量取色，不使用拍点响度阈值。双色渐变填充使用 color 与 secondaryColor。
+
+频谱美化字段均位于 style，预览与三种导出模式共用；旧项目/缺省请求使用下列默认值：
+
+| 字段             | 范围/取值            | 默认    | 作用                                       |
+| ---------------- | -------------------- | ------- | ------------------------------------------ |
+| spectrumFill     | `solid` / `gradient` | `solid` | 纯色或双色渐变；横条中心向两端、环形内向外 |
+| spectrumGlow     | 0–1                  | 0       | 主色柔光强度；静音不绘制光晕               |
+| spectrumGap      | 0–0.75               | 0.3     | 频带间隙比例，增大时频带变细               |
+| spectrumCap      | `round` / `square`   | `round` | 圆角或方角端点                             |
+| spectrumBaseline | boolean              | true    | 是否绘制静态基线                           |
+| spectrumRotation | -180–180             | 0       | 环形起始角度，单位为度；横条忽略           |
+
+例如在频谱 style 中加入 `"spectrumFill":"gradient", "secondaryColor":"#2563eb", "spectrumGlow":0.45, "spectrumGap":0.35, "spectrumCap":"round", "spectrumBaseline":false` 可生成渐变柔光。网页四套预设是这些字段和颜色的组合，不是额外的 trackType。
+
+频谱导出可传空 beats，三种 mode 均支持；无需先请求频谱预览，导出会自行生成或读取缓存。例如将上述请求的 beats 改为 `[]`，style 改为 `{ "trackType":"spectrum-bars", "spectrumBands":32, "spectrumGain":1.5, "spectrumScale":0.6, "color":"#b7f56c" }` 即可；环状只需替换 trackType。
 
 done.result 包括 url、filename、storageFilename、size。filename 是用户下载名；storageFilename 是 UUID 成品名。要下载成品，应直接使用 result.url，不能用用户文件名猜服务器路径。
 

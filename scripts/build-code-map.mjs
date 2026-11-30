@@ -33,6 +33,8 @@ const role = {
   "frontend/projects.js": "项目库、自动保存、修订控制、切换和错误保护",
   "frontend/timeline.js": "时间坐标、Canvas 波形、拍点手势、缩放和跟随",
   "frontend/visuals.js": "Canvas 节拍预览、样式、颜色和命中效果",
+  "frontend/spectrum.js":
+    "真实频谱加载、定位插值、四套预设与渐变柔光 Canvas 绘制",
   "frontend/export.js": "浏览器保存位置、输出命名与下载流",
   "frontend/help.js": "学习文档加载、目录、全文索引、历史和样例",
   "frontend/markdown.js": "安全 DOM Markdown 子集和代码复制",
@@ -42,6 +44,7 @@ const role = {
   "frontend/help.css": "学习页面的阅读排版、表格滚动与窄屏导航",
   "backend/main.py": "FastAPI 组合、上传、任务、媒体处理、视频渲染和静态站点",
   "backend/detection.py": "离线多频带 onset 检测、节奏估计和 dBFS 测量",
+  "backend/spectrum.py": "分块 FFT、磁盘缓存、定位采样与渐变柔光 RGBA",
   "backend/projects.py": "项目验证、修订、原子持久化和 CRUD 路由",
   "launch_browser.py": "等待服务健康后打开本机工作台",
   "start.ps1": "Windows 虚拟环境、缺失依赖安装与服务启动",
@@ -51,6 +54,8 @@ const role = {
   "scripts/generate-learning-examples.py": "确定性生成可分发的学习音频和项目",
   "scripts/test-docs.mjs": "文档链接、样例、关键教学数字和索引校验",
   "scripts/help-browser-test.mjs": "学习中心浏览器回归与实际练习验证",
+  "scripts/spectrum-style-browser-test.mjs":
+    "频谱美化预设、参数、项目恢复与六种视频输出回归",
   "scripts/help-unit-test.mjs":
     "受控 DOM 下的学习状态、加载竞态和安全 Markdown 回归",
   "scripts/beatbar_client.py":

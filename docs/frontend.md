@@ -2,7 +2,7 @@
 
 ## 模块入口与状态真源
 
-`index.html` 提供原生 input、select、canvas、video/audio 和 dialog。`app.js` 作为模块脚本加载，导入 `visuals.js`、`timeline.js`、`export.js`、`projects.js`。没有全局框架 store；主要状态集中在 `state`，少量控件值直接从 DOM 读取。
+`index.html` 提供原生 input、select、canvas、video/audio 和 dialog。`app.js` 作为模块脚本加载，导入 `visuals.js`、`timeline.js`、`export.js`、`projects.js`、`spectrum.js`。没有全局框架 store；主要状态集中在 `state`，少量控件值直接从 DOM 读取。
 
 | 状态 / 对象                          | 含义                                          |
 | ------------------------------------ | --------------------------------------------- |
@@ -27,7 +27,7 @@
 
 `startJob` 设置 busy，提交分析/导出请求，再轮询 `/api/jobs/{id}`。正常轮询间隔约 650 ms，连接失败后逐次退避到最多 10 秒；done 调用结果回调，error 调用 finishJob 解锁。取消按钮发送取消请求，仍等任务最终状态，不把请求已发送当作渲染已结束。
 
-`animate` 每帧调用 `drawOverlay` 和 `drawStyleDemo`，约每 33 ms 更新一次时间文字和时间轴。播放跨过拍点且启用节拍提示时调用 `clickSound`。无素材的小样式预览是合成演示，不代表真实歌曲的识别结果。
+`animate` 每帧调用 `drawOverlay` 和 `drawStyleDemo`，约每 33 ms 更新一次时间文字和时间轴。播放跨过拍点且启用节拍提示时调用 `clickSound`。经典/汇合的无素材小预览是合成演示；频谱只按实际音轨和播放头绘制，无素材时不伪造变化。
 
 ## 时间轴：坐标、视口和手势
 
@@ -51,6 +51,16 @@
 `mixColor` 插值颜色；`loudnessAmount` 把实测 dBFS 或强度估计映射到 0–1；`beatColor` 实现统一、交替、强度、响度四色模式。`drawShape` 画内置几何图案；`drawTrack` 根据距命中的秒数、速度窗口和方向确定鼓点位置，裁剪轨道内移动鼓点，再画命中效果和标记。自定义图片保持比例；响度模式调整亮度。
 
 `renderStyleChoices` 生成选项，`syncStyle` 将 state.style 回写控件，样式监听器将输入写回 state。双侧汇合会联动 trackType、motion、marker 和 pattern。`loadPattern` / `uploadPattern` 校验 MIME、体积、尺寸并缩略。导出在 Python 中用 Pillow 重新绘制，前后端需要成对更新模型、枚举、颜色与几何公式；并非录屏 Canvas，因此存在栅格化差异。
+
+## 可定位的音频频谱
+
+spectrum.js 的 createSpectrumLoader 独立管理 idle/loading/ready/error/unsupported 状态，提交 /api/spectrum 后轮询；generation 与素材 ID 一起丢弃旧提交、旧轮询和旧错误。切换素材清除旧谱，取消会清计时器并请求后端取消；提交响应晚到时也会取消对应旧任务。相同素材的 ready 结果可复用，失败可显式重试。
+
+spectrumFromPayload 检查版本、帧率、64 带格式、20 分钟时长与精确字节长度，再解码 uint8。spectrumLevels 根据当前播放头读取相邻 30 FPS 帧，插值后按 16/32/64 带取组内最大值、乘增益并限制 0–1；没有累积的播放历史，因此倒退定位也得到相同结果。drawSpectrum 与 Python 使用同一横条/环形几何和能量配色。
+
+SPECTRUM_PRESETS 提供清透冰蓝、落日琥珀、霓虹紫、极简白四套独立预设；applySpectrumPreset 返回新样式，只覆盖颜色与美化字段，保留频谱分析参数及位置/角度。纯色使用能量配色，渐变使用主/副色：横条以中心为副色、两端为主色，环形由内到外渐变。柔光先画能量透明层、模糊合成，再画可选基线与清晰频带；无能量时不画光晕。WeakMap 按预览上下文复用离屏画布，尺寸变化时重设尺寸，避免逐帧新建画布。
+
+app.js 的 syncSpectrum 切换专属控件与状态反馈；两个预览向 drawTrack 传入频谱，频谱分支绕过拍点。项目 prepare/restore 校验并保留 trackType、spectrumBands、spectrumGain、spectrumScale，以及 spectrumFill/Glow/Gap/Cap/Baseline/Rotation 六个美化字段；恢复素材后重新读取或计算频谱。频谱导出不要求 beats，缺音轨时提前阻止。syncStyle 同步预设选中状态、滑块百分比和基线复选框；环形旋转仅在环形显示，渐变时隐藏不适用的能量配色控件。所有美化编辑都通知项目自动保存，旧项目合并 DEFAULT_STYLE 默认值。
 
 ## 导出目的地与文件名
 

@@ -6,7 +6,7 @@
 
 Media 是 dataclass，记录 UUID、显示名、文件路径、时长、宽高、音/视频标记与波形。Job 记录 queued/running/done/error、进度、结果、错误、取消 Event 和锁。MEDIA / JOBS 字典由 STATE_LOCK 协调；每个任务自己的锁保护快照与更新。ThreadPoolExecutor 的 max_workers 为 2，队列与任务状态不是持久化的任务系统。
 
-AnalyzeRequest、Beat、Style、ExportRequest 使用 Pydantic 校验。Beat 时间非负、强度 0–1、响度可空；ExportRequest 最多 100,000 拍且要求按时间升序。Style 校验枚举、颜色、图像依赖与响度上下界。项目文档由独立验证器校验，不等同于一次导出请求；导出时仍要经过更严格的素材范围和资源校验。
+AnalyzeRequest、SpectrumRequest、Beat、Style、ExportRequest 使用 Pydantic 校验。Beat 时间非负、强度 0–1、响度可空；ExportRequest 最多 100,000 拍且要求按时间升序。Style 校验枚举、颜色、图像依赖与响度上下界。项目文档由独立验证器校验，不等同于一次导出请求；导出时仍要经过更严格的素材范围和资源校验。
 
 ## 素材上传与磁盘重载
 
@@ -33,9 +33,19 @@ upload_media 每次读 1 MiB，累计超过 512 MiB 立即报 413，并在探测
 
 低频段并不是分离出一个鼓轨；稳定节奏模式也不是节拍生成器。参数和完整输出示例见 [API 文档](api.md)。
 
+## 音轨频谱与缓存
+
+spectrum.py 将 22,050 Hz 单声道 PCM 按 2048 点 Hann 窗、30 FPS、40–11,025 Hz 的 64 个对数频带处理。128 帧分块 FFT 控制中间数组；各带取最大幅值，映射 -72 至 -6 dB 到 0–1，再按 max(当前值, 上帧×0.75) 衰减，四舍五入为 uint8。静音最终归零；这不是声压测量或乐器分离。
+
+\_get_spectrum 优先读取 DATA_ROOT/spectra 下的版本化 NPZ，验证源文件 ID/大小/修改时间签名、时长、形状、类型与解压预算；不合法时重新解码计算。save_cache 先写随机临时文件，检查取消后原子替换，并清理临时文件。JOBS 只保存 mediaId，完成查询时从磁盘构建 Base64 响应，避免在每个任务记录里长期保存大份频谱。
+
+levels_at 对相邻帧插值、分组取最大值并应用增益；render_spectrum 输出横条或默认顶部起顺时针的环形 RGBA，环形起点可旋转。Style 中 trackType 新增 spectrum-bars / spectrum-ring，参数与前端一致。频谱导出可传空拍点，\_ffmpeg_export 在逐帧循环前取得频谱，继续沿用原有三种编码与取消清理流程。无音轨在入口返回 422。
+
+Style 和 render_spectrum 同步支持 spectrumFill、spectrumGlow、spectrumGap、spectrumCap、spectrumBaseline、spectrumRotation。渐变色场由 NumPy 生成并在单次导出的 paint_cache 中复用，使用副本应用当前能量 alpha，避免污染缓存。柔光仅模糊有能量频带的 alpha 并染主色，之后叠加可选基线与清晰主体；透明输出保留半透明光晕，静音不产生光晕。Canvas/Pillow 的反锯齿、模糊核与视频编码量化可能造成细微像素差异。
+
 ## 后台任务和取消
 
-start_analysis / start_export 校验入口后创建 Job 并提交线程池，立即返回 202 与 ID。工作函数更新进度；成功填 result，异常（包括用户取消）转换为 error 与文字信息。前端要查询最终状态，不能把 202 或取消请求的返回当作完成。取消 Event 在解码、检测、逐帧渲染等检查点生效，未必即时停止。
+start_analysis / start_spectrum / start_export 校验入口后创建 Job 并提交线程池，立即返回 202 与 ID。工作函数更新进度；成功填 result，异常（包括用户取消）转换为 error 与文字信息。前端要查询最终状态，不能把 202 或取消请求的返回当作完成。取消 Event 在解码、检测、逐帧渲染等检查点生效，未必即时停止。
 
 服务重启丢失 JOBS，查询旧任务会 404；这不会自动删除已写入素材/项目。当前没有任务恢复、自动重试队列或多用户配额。
 
